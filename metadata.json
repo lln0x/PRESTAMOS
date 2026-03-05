@@ -1,0 +1,5 @@
+{
+  "name": "Remix: Sistema de Cobranza de Mensualidades",
+  "description": "Sistema simple para cobrar mensualidades e imprimir tickets de 80mm.",
+  "requestFramePermissions": []
+}
