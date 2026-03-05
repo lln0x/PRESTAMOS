@@ -14,6 +14,7 @@ interface Client {
   celular: string;
   montoPrestamo: number;
   totalCuotas: number;
+  interes: number;
   precioCuota: number | null;
   cuotasPagadas: number;
 }
@@ -69,6 +70,7 @@ export default function App() {
     celular: '', 
     montoPrestamo: 0,
     totalCuotas: 12, 
+    interes: 0,
     precioCuota: null,
     cuotasPagadas: 0 
   });
@@ -121,7 +123,10 @@ export default function App() {
         // Verificar si el cliente ya completó sus cuotas
         if (foundClient.cuotasPagadas >= foundClient.totalCuotas) {
           alert(`¡ATENCIÓN! El cliente ${foundClient.nombre} ya completó el pago de todas sus cuotas (${foundClient.cuotasPagadas}/${foundClient.totalCuotas}).\n\nDebe editar el préstamo (monto o cuotas) para poder realizar nuevos cobros.`);
-          setNewClient(foundClient);
+          setNewClient({
+            ...foundClient,
+            interes: foundClient.interes || 0
+          });
           setIsModalOpen(true);
           return;
         }
@@ -143,6 +148,7 @@ export default function App() {
           celular: '', 
           montoPrestamo: 0,
           totalCuotas: 12, 
+          interes: 0,
           precioCuota: null,
           cuotasPagadas: 0 
         });
@@ -358,7 +364,10 @@ export default function App() {
                           onClick={() => {
                             const found = clients.find(c => c.dni === data.dni);
                             if (found) {
-                              setNewClient(found);
+                              setNewClient({
+                                ...found,
+                                interes: found.interes || 0
+                              });
                             } else {
                               setNewClient({ 
                                 dni: data.dni, 
@@ -366,6 +375,7 @@ export default function App() {
                                 celular: '', 
                                 montoPrestamo: 0,
                                 totalCuotas: 12, 
+                                interes: 0,
                                 precioCuota: null,
                                 cuotasPagadas: 0 
                               });
@@ -717,10 +727,12 @@ export default function App() {
                     onChange={(e) => {
                       const monto = parseFloat(e.target.value) || 0;
                       const cuotas = newClient.totalCuotas || 1;
+                      const interes = newClient.interes || 0;
+                      const totalConInteres = monto + (monto * (interes / 100));
                       setNewClient({ 
                         ...newClient, 
                         montoPrestamo: monto,
-                        precioCuota: Number((monto / cuotas).toFixed(2))
+                        precioCuota: Number((totalConInteres / cuotas).toFixed(2))
                       });
                     }}
                     className="w-full p-2 border border-stone-200 rounded-lg focus:ring-2 focus:ring-emerald-500 outline-none transition-all text-sm"
@@ -736,16 +748,41 @@ export default function App() {
                     onChange={(e) => {
                       const cuotas = parseInt(e.target.value) || 1;
                       const monto = newClient.montoPrestamo || 0;
+                      const interes = newClient.interes || 0;
+                      const totalConInteres = monto + (monto * (interes / 100));
                       setNewClient({ 
                         ...newClient, 
                         totalCuotas: cuotas,
-                        precioCuota: Number((monto / cuotas).toFixed(2))
+                        precioCuota: Number((totalConInteres / cuotas).toFixed(2))
                       });
                     }}
                     className="w-full p-2 border border-stone-200 rounded-lg focus:ring-2 focus:ring-emerald-500 outline-none transition-all text-sm"
                     placeholder="Ej: 12"
                   />
                 </div>
+              </div>
+
+              <div className="space-y-1">
+                <label className="text-xs font-bold text-stone-500 uppercase">Porcentaje de Interés (%)</label>
+                <input
+                  type="number"
+                  step="0.1"
+                  required
+                  value={newClient.interes}
+                  onChange={(e) => {
+                    const interes = parseFloat(e.target.value) || 0;
+                    const monto = newClient.montoPrestamo || 0;
+                    const cuotas = newClient.totalCuotas || 1;
+                    const totalConInteres = monto + (monto * (interes / 100));
+                    setNewClient({ 
+                      ...newClient, 
+                      interes: interes,
+                      precioCuota: Number((totalConInteres / cuotas).toFixed(2))
+                    });
+                  }}
+                  className="w-full p-2 border border-stone-200 rounded-lg focus:ring-2 focus:ring-emerald-500 outline-none transition-all text-sm"
+                  placeholder="Ej: 20"
+                />
               </div>
 
               <div className="space-y-1">
