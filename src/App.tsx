@@ -4,7 +4,7 @@
  */
 
 import React, { useState, useEffect, useRef } from 'react';
-import { Printer, User, CreditCard, Calendar, FileText, DollarSign, PlusCircle, Trash2, X, Search, UserPlus, Users, HelpCircle, Instagram, Facebook } from 'lucide-react';
+import { Printer, User, CreditCard, Calendar, FileText, DollarSign, PlusCircle, Trash2, X, Search, UserPlus, Users, HelpCircle, Instagram, Facebook, Settings } from 'lucide-react';
 // @ts-ignore - html2pdf.js doesn't have official types
 import html2pdf from 'html2pdf.js';
 
@@ -61,6 +61,7 @@ export default function App() {
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [isUserListOpen, setIsUserListOpen] = useState(false);
   const [isAboutModalOpen, setIsAboutModalOpen] = useState(false);
+  const [isCompanyModalOpen, setIsCompanyModalOpen] = useState(false);
   const [clientSearchTerm, setClientSearchTerm] = useState('');
   const [newClient, setNewClient] = useState<Client>({ 
     dni: '', 
@@ -78,6 +79,30 @@ export default function App() {
     localStorage.setItem('sistema_cobranza_clients', JSON.stringify(clients));
   }, [clients]);
 
+  // Load company data from localStorage on mount
+  useEffect(() => {
+    const savedCompany = localStorage.getItem('sistema_cobranza_empresa');
+    if (savedCompany) {
+      const companyInfo = JSON.parse(savedCompany);
+      setData(prev => ({
+        ...prev,
+        ...companyInfo
+      }));
+    }
+  }, []);
+
+  // Save company data to localStorage whenever it changes
+  useEffect(() => {
+    const companyInfo = {
+      empresaNombre: data.empresaNombre,
+      empresaRuc: data.empresaRuc,
+      empresaCelular: data.empresaCelular,
+      empresaDireccion: data.empresaDireccion,
+      cobradorNombre: data.cobradorNombre
+    };
+    localStorage.setItem('sistema_cobranza_empresa', JSON.stringify(companyInfo));
+  }, [data.empresaNombre, data.empresaRuc, data.empresaCelular, data.empresaDireccion, data.cobradorNombre]);
+
   const totalPago = Number(data.montoCuota) + Number(data.penalidad) + Number(data.otrosCobros);
 
   const handleChange = (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => {
@@ -93,6 +118,14 @@ export default function App() {
       e.preventDefault();
       const foundClient = clients.find(c => c.dni === data.dni);
       if (foundClient) {
+        // Verificar si el cliente ya completó sus cuotas
+        if (foundClient.cuotasPagadas >= foundClient.totalCuotas) {
+          alert(`¡ATENCIÓN! El cliente ${foundClient.nombre} ya completó el pago de todas sus cuotas (${foundClient.cuotasPagadas}/${foundClient.totalCuotas}).\n\nDebe editar el préstamo (monto o cuotas) para poder realizar nuevos cobros.`);
+          setNewClient(foundClient);
+          setIsModalOpen(true);
+          return;
+        }
+
         const proximaCuota = foundClient.cuotasPagadas + 1;
         const pendientes = Math.max(0, foundClient.totalCuotas - proximaCuota);
         
@@ -181,18 +214,23 @@ export default function App() {
         logging: false,
         // Evitar que html2canvas intente procesar colores oklch fallidos
         onclone: (clonedDoc: Document) => {
+          const allElements = clonedDoc.getElementsByTagName('*');
+          for (let i = 0; i < allElements.length; i++) {
+            const el = allElements[i] as HTMLElement;
+            const style = window.getComputedStyle(el);
+            
+            // Si el color computado contiene oklch, lo forzamos a algo seguro
+            if (style.color.includes('oklch')) el.style.setProperty('color', '#000000', 'important');
+            if (style.backgroundColor.includes('oklch')) el.style.setProperty('background-color', 'transparent', 'important');
+            if (style.borderColor.includes('oklch')) el.style.setProperty('border-color', '#000000', 'important');
+            if (style.fill.includes('oklch')) el.style.setProperty('fill', '#000000', 'important');
+            if (style.stroke.includes('oklch')) el.style.setProperty('stroke', '#000000', 'important');
+          }
+          
           const ticket = clonedDoc.getElementById('ticket-container');
           if (ticket) {
-            ticket.style.color = '#000000';
-            ticket.style.backgroundColor = '#ffffff';
-            const allElements = ticket.getElementsByTagName('*');
-            for (let i = 0; i < allElements.length; i++) {
-              const el = allElements[i] as HTMLElement;
-              // Forzar colores básicos para evitar oklch
-              if (el.style.color.includes('oklch')) el.style.color = '#000000';
-              if (el.style.borderColor.includes('oklch')) el.style.borderColor = '#000000';
-              if (el.style.backgroundColor.includes('oklch')) el.style.backgroundColor = 'transparent';
-            }
+            ticket.style.setProperty('color', '#000000', 'important');
+            ticket.style.setProperty('background-color', '#ffffff', 'important');
           }
         }
       },
@@ -247,6 +285,13 @@ export default function App() {
             </div>
             <div className="flex items-center gap-2">
               <button
+                onClick={() => setIsCompanyModalOpen(true)}
+                className="p-1.5 text-stone-400 hover:text-emerald-600 transition-colors"
+                title="Configurar Empresa"
+              >
+                <Settings size={20} />
+              </button>
+              <button
                 onClick={() => setIsAboutModalOpen(true)}
                 className="p-1.5 text-stone-400 hover:text-emerald-600 transition-colors"
                 title="Información"
@@ -265,62 +310,9 @@ export default function App() {
           </div>
 
           <div className="space-y-6">
-            {/* Empresa Config Section */}
-            <div className="bg-stone-50 p-4 rounded-xl space-y-3 border border-stone-100">
-              <h2 className="text-sm font-bold text-stone-700 uppercase tracking-wider flex items-center gap-2">
-                <FileText size={16} className="text-stone-400" /> Datos de la Empresa
-              </h2>
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                <div className="space-y-1">
-                  <label className="text-[10px] font-bold text-stone-500 uppercase">Nombre Empresa</label>
-                  <input
-                    type="text"
-                    name="empresaNombre"
-                    placeholder="Nombre de tu negocio"
-                    value={data.empresaNombre}
-                    onChange={handleChange}
-                    className="w-full p-2 text-sm border border-stone-200 rounded-lg focus:ring-2 focus:ring-emerald-500 outline-none bg-white"
-                  />
-                </div>
-                <div className="space-y-1">
-                  <label className="text-[10px] font-bold text-stone-500 uppercase">RUC</label>
-                  <input
-                    type="text"
-                    name="empresaRuc"
-                    placeholder="Número de RUC"
-                    value={data.empresaRuc}
-                    onChange={handleChange}
-                    className="w-full p-2 text-sm border border-stone-200 rounded-lg focus:ring-2 focus:ring-emerald-500 outline-none bg-white"
-                  />
-                </div>
-                <div className="space-y-1">
-                  <label className="text-[10px] font-bold text-stone-500 uppercase">Celular</label>
-                  <input
-                    type="text"
-                    name="empresaCelular"
-                    placeholder="999 999 999"
-                    value={data.empresaCelular}
-                    onChange={handleChange}
-                    className="w-full p-2 text-sm border border-stone-200 rounded-lg focus:ring-2 focus:ring-emerald-500 outline-none bg-white"
-                  />
-                </div>
-                <div className="space-y-1">
-                  <label className="text-[10px] font-bold text-stone-500 uppercase">Dirección</label>
-                  <input
-                    type="text"
-                    name="empresaDireccion"
-                    placeholder="Calle, Av, Distrito"
-                    value={data.empresaDireccion}
-                    onChange={handleChange}
-                    className="w-full p-2 text-sm border border-stone-200 rounded-lg focus:ring-2 focus:ring-emerald-500 outline-none bg-white"
-                  />
-                </div>
-              </div>
-            </div>
-
             <div className="space-y-4">
               <h2 className="text-sm font-bold text-stone-700 uppercase tracking-wider flex items-center gap-2">
-                <User size={16} className="text-stone-400" /> Datos del Pago
+                <DollarSign size={16} className="text-emerald-600" /> Registro de Cobranza
               </h2>
               <div className="grid grid-cols-2 gap-4">
                 <div className="space-y-1">
@@ -340,36 +332,53 @@ export default function App() {
                     <span className="flex items-center gap-1"><User size={12} /> DNI</span>
                     <span className="text-[9px] text-stone-400 normal-case font-normal">Enter para buscar</span>
                   </label>
-                  <div className="relative">
-                    <input
-                      type="text"
-                      name="dni"
-                      placeholder="DNI del cliente"
-                      value={data.dni}
-                      onChange={handleChange}
-                      onKeyDown={handleDniKeyDown}
-                      className="w-full p-2 border border-stone-200 rounded-lg focus:ring-2 focus:ring-emerald-500 outline-none transition-all pr-10"
-                    />
-                    <button 
-                      type="button"
-                      onClick={() => {
-                        setNewClient({ 
-                          dni: data.dni, 
-                          nombre: '', 
-                          celular: '', 
-                          montoPrestamo: 0,
-                          totalCuotas: 12, 
-                          precioCuota: null,
-                          cuotasPagadas: 0 
-                        });
-                        setIsModalOpen(true);
-                      }}
-                      className="absolute right-2 top-1/2 -translate-y-1/2 text-stone-400 hover:text-emerald-600 transition-colors"
-                      title="Registrar Cliente"
-                    >
-                      <UserPlus size={18} />
-                    </button>
-                  </div>
+                    <div className="relative">
+                      <input
+                        type="text"
+                        name="dni"
+                        placeholder="DNI del cliente"
+                        value={data.dni}
+                        onChange={handleChange}
+                        onKeyDown={handleDniKeyDown}
+                        className="w-full p-2 border border-stone-200 rounded-lg focus:ring-2 focus:ring-emerald-500 outline-none transition-all pr-16"
+                      />
+                      <div className="absolute right-2 top-1/2 -translate-y-1/2 flex items-center gap-1">
+                        {data.dni && (
+                          <button
+                            type="button"
+                            onClick={() => setData(prev => ({ ...prev, dni: '', cliente: '', montoCuota: 0, nCuota: '1', cuotasPendientes: '' }))}
+                            className="text-stone-300 hover:text-red-500 transition-colors p-1"
+                            title="Limpiar"
+                          >
+                            <X size={14} />
+                          </button>
+                        )}
+                        <button 
+                          type="button"
+                          onClick={() => {
+                            const found = clients.find(c => c.dni === data.dni);
+                            if (found) {
+                              setNewClient(found);
+                            } else {
+                              setNewClient({ 
+                                dni: data.dni, 
+                                nombre: '', 
+                                celular: '', 
+                                montoPrestamo: 0,
+                                totalCuotas: 12, 
+                                precioCuota: null,
+                                cuotasPagadas: 0 
+                              });
+                            }
+                            setIsModalOpen(true);
+                          }}
+                          className={`transition-colors p-1 ${clients.some(c => c.dni === data.dni) ? 'text-emerald-600 hover:text-emerald-700' : 'text-stone-400 hover:text-emerald-600'}`}
+                          title={clients.some(c => c.dni === data.dni) ? "Editar Datos del Cliente" : "Registrar Nuevo Cliente"}
+                        >
+                          {clients.some(c => c.dni === data.dni) ? <Settings size={18} /> : <UserPlus size={18} />}
+                        </button>
+                      </div>
+                    </div>
                 </div>
               </div>
 
@@ -452,18 +461,6 @@ export default function App() {
                   value={data.cuotasPendientes}
                   readOnly
                   className="w-full p-2 border border-stone-200 rounded-lg bg-stone-50 text-stone-500 cursor-not-allowed outline-none"
-                />
-              </div>
-
-              <div className="space-y-1">
-                <label className="text-xs font-semibold uppercase tracking-wider text-stone-500">Encargado de Cobranza</label>
-                <input
-                  type="text"
-                  name="cobradorNombre"
-                  placeholder="Nombre del cobrador"
-                  value={data.cobradorNombre}
-                  onChange={handleChange}
-                  className="w-full p-2 border border-stone-200 rounded-lg focus:ring-2 focus:ring-emerald-500 outline-none transition-all"
                 />
               </div>
 
@@ -934,9 +931,14 @@ export default function App() {
                           <td className="p-4 text-sm text-emerald-600 font-bold">S/. {client.montoPrestamo?.toFixed(2) || '0.00'}</td>
                           <td className="p-4 text-sm text-stone-600">{client.celular || '---'}</td>
                           <td className="p-4 text-xs">
-                            <span className="bg-emerald-50 text-emerald-700 px-2 py-1 rounded-full font-bold">
-                              {client.cuotasPagadas}/{client.totalCuotas}
-                            </span>
+                            <div className="flex flex-col gap-1">
+                              <span className={`${client.cuotasPagadas >= client.totalCuotas ? 'bg-stone-100 text-stone-500' : 'bg-emerald-50 text-emerald-700'} px-2 py-1 rounded-full font-bold text-center inline-block w-fit`}>
+                                {client.cuotasPagadas}/{client.totalCuotas}
+                              </span>
+                              {client.cuotasPagadas >= client.totalCuotas && (
+                                <span className="text-[9px] text-red-500 font-bold uppercase">Bloqueado</span>
+                              )}
+                            </div>
                           </td>
                           <td className="p-4 text-right">
                             <button
@@ -960,6 +962,91 @@ export default function App() {
                 className="py-2 px-6 bg-stone-800 text-white rounded-xl font-bold hover:bg-stone-900 transition-all"
               >
                 Cerrar
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+      {/* Modal Configuración de Empresa */}
+      {isCompanyModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm no-print">
+          <div className="bg-white rounded-2xl shadow-2xl w-full max-w-md overflow-hidden animate-in fade-in zoom-in duration-200">
+            <div className="bg-emerald-600 p-4 text-white flex items-center justify-between">
+              <h3 className="font-bold flex items-center gap-2">
+                <Settings size={20} /> Datos de la Empresa
+              </h3>
+              <button 
+                onClick={() => setIsCompanyModalOpen(false)}
+                className="hover:bg-white/20 p-1 rounded-lg transition-colors"
+              >
+                <X size={20} />
+              </button>
+            </div>
+            
+            <div className="p-6 space-y-4">
+              <div className="bg-stone-50 p-4 rounded-xl space-y-4 border border-stone-100">
+                <div className="space-y-1">
+                  <label className="text-xs font-bold text-stone-500 uppercase">Nombre de la Empresa</label>
+                  <input
+                    type="text"
+                    name="empresaNombre"
+                    placeholder="Nombre de tu negocio"
+                    value={data.empresaNombre}
+                    onChange={handleChange}
+                    className="w-full p-2 text-sm border border-stone-200 rounded-lg focus:ring-2 focus:ring-emerald-500 outline-none bg-white"
+                  />
+                </div>
+                <div className="space-y-1">
+                  <label className="text-xs font-bold text-stone-500 uppercase">RUC</label>
+                  <input
+                    type="text"
+                    name="empresaRuc"
+                    placeholder="Número de RUC"
+                    value={data.empresaRuc}
+                    onChange={handleChange}
+                    className="w-full p-2 text-sm border border-stone-200 rounded-lg focus:ring-2 focus:ring-emerald-500 outline-none bg-white"
+                  />
+                </div>
+                <div className="space-y-1">
+                  <label className="text-xs font-bold text-stone-500 uppercase">Celular de Contacto</label>
+                  <input
+                    type="text"
+                    name="empresaCelular"
+                    placeholder="999 999 999"
+                    value={data.empresaCelular}
+                    onChange={handleChange}
+                    className="w-full p-2 text-sm border border-stone-200 rounded-lg focus:ring-2 focus:ring-emerald-500 outline-none bg-white"
+                  />
+                </div>
+                <div className="space-y-1">
+                  <label className="text-xs font-bold text-stone-500 uppercase">Dirección Física</label>
+                  <input
+                    type="text"
+                    name="empresaDireccion"
+                    placeholder="Calle, Av, Distrito"
+                    value={data.empresaDireccion}
+                    onChange={handleChange}
+                    className="w-full p-2 text-sm border border-stone-200 rounded-lg focus:ring-2 focus:ring-emerald-500 outline-none bg-white"
+                  />
+                </div>
+                <div className="space-y-1">
+                  <label className="text-xs font-bold text-stone-500 uppercase">Nombre del Cobrador (Por defecto)</label>
+                  <input
+                    type="text"
+                    name="cobradorNombre"
+                    placeholder="Nombre del cobrador"
+                    value={data.cobradorNombre}
+                    onChange={handleChange}
+                    className="w-full p-2 text-sm border border-stone-200 rounded-lg focus:ring-2 focus:ring-emerald-500 outline-none bg-white"
+                  />
+                </div>
+              </div>
+
+              <button
+                onClick={() => setIsCompanyModalOpen(false)}
+                className="w-full py-3 bg-emerald-600 text-white rounded-xl font-bold hover:bg-emerald-700 transition-all shadow-lg"
+              >
+                Guardar Configuración
               </button>
             </div>
           </div>
